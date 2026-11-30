@@ -1,0 +1,22 @@
+O que está incluído na interface:
+Mostradores em <canvas> de Alta Precisão (Retina / High-DPI):
+
+Gauge Principal de RPM (0 a 130k): Faixas coloridas para partida/marcha lenta (azul até 35k), faixa operacional (verde 35k–115k) e zona vermelha (>115k), ponteiro dinâmico e leitura digital central.
+
+Gauge Secundário de EGT (0 a 900 °C): Indicação visual de alerta térmico (>750 °C âmbar e corte de emergência configurável em 830 °C).
+
+Grid 2×2 de Mini-Gauges: Tensão da bateria da bomba (V), carga da bateria (%), sinal de entrada do rádio RC (1000–2000 µs convertido em 0–100%) e ciclo de trabalho atual da bomba (Pump PWM %).
+
+Gráfico de Telemetria (Last 60 Seconds) e Máquina de Estados:
+
+Gráfico contínuo plotando RPM e EGT simultaneamente nos últimos 60 segundos.
+
+Diagrama interativo dos estados do Core 1 (OFF / READY → PRE-HEAT → IGNITION → RAMP-UP → RUNNING → COOLING / ERROR) com indicadores individuais dos atuadores (Starter, Glow Plug, Gas Valve e Fuel Pump).
+
+Simulador de Bancada Integrado + Cliente WebSocket ESP32:
+
+Inclui um emulador físico completo com slider de Throttle RC, AUTO START (sequência completa de purga, vela, gás, detecção de chama >105 °C e rampa de querosene com slew-rate), FULL THRUST, FLAMEOUT TEST e botão KILL / CUTOFF, além de alternância direta para ws://192.168.4.1/ws.
+
+Calibração NVS e Telemetria Wi-Fi:
+
+Ajuste de parâmetros salvos em Flash/NVS, botão de PRIME PUMP com trava de segurança (funciona apenas com a turbina parada em OFF / READY) e seletor de taxa de atualização (20 Hz Bench / 5 Hz Flight Safe).

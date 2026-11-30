@@ -1,0 +1,52 @@
+Vamos gerar uma interface html ( canvas e javascript )  de uma interface FADEC para microturbinas, segue a descrição do projeto inteiro : O projeto de um mini FADEC (Full Authority Digital Engine Control) com telemetria Wi-Fi no ESP32 DevKit V1 para uma microturbina classe KJ66 (que opera entre 30.000 e 120.000 RPM) é totalmente viável e exige uma arquitetura bem dividida para que a interface web não atrase a malha de controle crítico do motor.
+
+A estruturação de hardware, firmware e controle de rampa para evitar flameout (apagamento) ou hot start (excesso de temperatura/engasopamento por combustível líquido) segue estes pilares:
+
+Arquitetura Dual-Core (Separando Controle Crítico do Wi-Fi)
+O ESP32 tem dois núcleos independentes. Em uma microturbina, a malha de controle da bomba de combustível e proteção de temperatura não pode sofrer jitter (atrasos) por causa de requisições HTTP ou WebSockets.
+
+Core 1 (APP_CPU — Tempo Real, ~50 Hz a 100 Hz): Roda exclusivamente a máquina de estados do FADEC (leitura de RPM, EGT, sinal do rádio e cálculo do PWM da bomba).
+Core 0 (PRO_CPU — Comunicação): Gerencia o Wi-Fi em modo AP (Access Point), o servidor assíncrono (ESPAsyncWebServer) e o envio dos dados via WebSocket para o navegador (celular/notebook na bancada ou pista), lendo as variáveis compartilhadas do Core 1 de forma segura (via filas FreeRTOS ou mutexes).
+2. Entradas e Saídas de Hardware
+
+A. Sensor Ótico de RPM (Até 120.000+ RPM)
+
+A 120.000 RPM, o rotor dá 2.000 voltas por segundo (2 kHz com 1 pulso por volta, ou 4 kHz se ler as duas pás/marcas do spinner).
+
+Hardware: Não use interrupções simples no Arduino (attachInterrupt) se houver muito ruído, ou use o periférico dedicado de hardware do ESP32 chamado PCNT (Pulse Counter), que conta pulsos via hardware sem sobrecarregar a CPU.
+Cuidados óticos: A luz solar direta satura fototransistores comuns (como o Módulo Sensor Óptico LM393. Use um par emissor/receptor infravermelho modulado ou bem enclausurado dentro do cone dianteiro, pintando metade da porca do compressor de preto fosco e deixando a outra metade polida. Lembre-se de usar divisor de tensão se o sensor operar em 5V, pois os pinos do ESP32 toleram no máximo 3,3V.
+B. Temperatura de Gases de Exaustão (EGT) — Indispensável
+
+Mesmo que você não tenha citado, não é seguro rodar um FADEC em microturbina sem sensor EGT. É a temperatura que diz ao código se o gás/querosene acendeu na partida e evita derreter a roda da turbina se a bomba injetar querosene demais antes do rotor ganhar fluxo de ar.
+
+Hardware: Termopar Tipo K blindado na saída do bocal acoplado a um módulo conversor SPI MAX6675 (ou MAX31855).
+C. Entrada do Sinal do Rádio (PWM de Servo / RC)
+
+O receptor RC envia um pulso de 1000 µs (0%) a 2000 µs (100%) a cada 20 ms (50 Hz).
+Use interrupção na borda de subida/descida (CHANGE) registrando micros(), ou o periférico RMT do ESP32, para ler a largura do pulso com precisão de microssegundos sem travar o loop.
+D. Saída PWM da Bomba de Combustível e Motor de Partida (20/30kV)
+
+Bomba de Querosene: Bombas de engrenagem escovadas (ex: Flightworks / Hausl) precisam de um MOSFET Logic-Level (ex: IRLZ44N ou AOD4184) acionado por PWM de alta frequência (15 kHz a 20 kHz via periférico LEDC do ESP32) com diodo flyback rápido (Schottky) em paralelo com o motor para matar ruído eletromagnético.
+Motor de Partida (Starter): Como você mencionou um motor de 20 ou 30 kV (um outrunner brushless pequeno ou motor brushed com bendix acoplado na frente do compressor):
+Se for brushless, basta ligá-lo a um ESC comum de aeromodelo e controlá-lo com um segundo canal PWM de servo (1000–2000 µs) saindo do ESP32.
+Se for brushed (escovado), usa-se outro canal MOSFET PWM com diodo de proteção.
+Você também precisará de saídas digitais para a vela de pré-aquecimento (Glow Plug) ou ignitor cerâmico e para a(s) válvula(s) solenoide de gás/querosene.
+3. Lógica de Partida e Calibração de Rampa (Evitando Engasopamento)
+
+Na KJ66, injetar querosene líquido sem rotação e calor suficientes causa acúmulo de combustível na câmara de combustão — quando acende, gera labaredas grandes e dispara o EGT. O algoritmo do FADEC deve seguir uma máquina de estados rigorosa:
+
+Sequência de Partida (Auto-Start):
+Purga e Ignição: Aciona o starter até ~3.000–5.000 RPM para ventilar, liga a vela (Glow) e abre a válvula de gás propano/butano (ou ativa o pré-aquecimento interno se for partida kerostart).
+Detecção de Chama: Aguarda o EGT subir acima de um limiar (ex: > 100 °C). Sem subida de EGT, a bomba de querosene nunca é ligada.
+Rampa de Querosene + Starter: Liga a bomba na tensão mínima de partida (Pump Start Voltage, calibrada na bancada apenas para vencer a inércia das engrenagens e gotejar). O starter continua acelerando o rotor junto com o aumento gradual do PWM da bomba até atingir a rotação autossustentável (~22.000 a 28.000 RPM), ponto em que o starter desacopla e a turbina estabiliza na marcha lenta (Idle, ~33.000–35.000 RPM).
+Controle de Aceleração e Desaceleração (Anti-Surge / Anti-Flameout):
+Limitação de Slew Rate (Rampa): O comando do stick do rádio nunca vai direto para a bomba. O FADEC aplica uma rampa máxima de incremento de PWM por segundo, condicionada ao RPM atual (em baixa rotação, a rampa é mais lenta porque o compressor ainda entrega pouco ar; acima de 60.000 RPM, a rampa pode ser mais rápida).
+Desaceleração: Se você cortar o stick de 100% para 0% bruscamente, a bomba não pode cair instantaneamente para o valor de marcha lenta, senão a chama apaga por falta de combustível (flameout). A rampa de descida também precisa ser amortecida.
+Malha Fechada (PI/PID): Em regime permanente, o stick define um Setpoint de RPM, e um controlador PI ajusta o PWM da bomba para compensar variações de tensão da bateria LiPo e temperatura do ar.
+4. Interface Web (Painel Digital via Browser)
+
+Como o ESP32 estará em Modo AP (criando sua própria rede Wi-Fi, ex: KJ66_FADEC), você pode servir uma página HTML/JS leve armazenada na memória Flash (LittleFS) com:
+
+Mostradores em tempo real (Gauges em <canvas>): RPM atual, EGT (°C), tensão da bateria da bomba, largura do pulso do rádio (%) e PWM atual da bomba (%).
+Aba de Calibração (salva em NVS / Preferences): Campos para ajustar na pista sem precisar recompilar o código — como Pump Start PWM, Idle RPM, Max RPM, EGT Máximo de Corte, Taxa de Rampa de Subida/Descida e botão de Prime (escorva rápida da bomba para tirar bolhas de ar da mangueira).
+Segurança de Wi-Fi: Durante o voo ou aceleração máxima, desative atualizações pesadas da interface ou reduza a taxa de envio do WebSocket (ex: 5 Hz na tela) para manter o rádio Wi-Fi livre de interferências e consumo desnecessário.

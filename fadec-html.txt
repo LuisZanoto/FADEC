@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KJ66 FADEC Control Panel - Real-time Telemetry & Calibration</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            fadec: {
+              bg: '#0b0f14',
+              panel: '#131922',
+              card: '#18202c',
+              border: '#253142',
+              cyan: '#00d2ff',
+              blue: '#1e90ff',
+              green: '#10b981',
+              amber: '#f59e0b',
+              red: '#ef4444',
+              text: '#e2e8f0',
+              muted: '#8b9bb4'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Industrial Avionics Custom Styles */
+    body {
+      background-color: #0b0f14;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    .panel-box {
+      background: linear-gradient(180deg, #151c26 0%, #11161f 100%);
+      border: 1px solid #253142;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      border-radius: 10px;
+    }
+
+    .header-bar {
+      background: linear-gradient(90deg, #102a43 0%, #163a5c 50%, #0f253a 100%);
+      border-bottom: 1px solid #2a4d6e;
+    }
+
+    /* Custom Range Slider for Bench RC Throttle */
+    input[type=range].rc-slider {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range].rc-slider::-webkit-slider-runnable-track {
+      height: 10px;
+      border-radius: 999px;
+      background: #0b0f14;
+      border: 1px solid #2c3a4f;
+    }
+    input[type=range].rc-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 22px;
+      width: 16px;
+      border-radius: 4px;
+      background: #00d2ff;
+      border: 2px solid #ffffff;
+      cursor: pointer;
+      margin-top: -7px;
+      box-shadow: 0 0 10px rgba(0, 210, 255, 0.6);
+    }
+
+    /* State Machine Node Glows */
+    .sm-node {
+      transition: all 0.25s ease;
+      border: 1px solid #2c3a4f;
+      background-color: #18202c;
+      color: #8b9bb4;
+    }
+    .sm-node.active-green {
+      background-color: #10b981;
+      border-color: #34d399;
+      color: #06281e;
+      font-weight: 700;
+      box-shadow: 0 0 16px rgba(16, 185, 129, 0.55);
+    }
+    .sm-node.active-cyan {
+      background-color: #00d2ff;
+      border-color: #7dd3fc;
+      color: #06202b;
+      font-weight: 700;
+      box-shadow: 0 0 16px rgba(0, 210, 255, 0.55);
+    }
+    .sm-node.active-amber {
+      background-color: #f59e0b;
+      border-color: #fcd34d;
+      color: #271702;
+      font-weight: 700;
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.55);
+    }
+    .sm-node.active-red {
+      background-color: #ef4444;
+      border-color: #fca5a5;
+      color: #ffffff;
+      font-weight: 700;
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.75);
+      animation: pulseAlert 1s infinite;
+    }
+
+    @keyframes pulseAlert {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.72; }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0f14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #253142;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+  <!-- TOP AVIONICS HEADER BAR -->
+  <header class="header-bar px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 shadow-lg">
+    <div class="flex items-center gap-3">
+      <!-- Turbine Rotor SVG Emblem -->
+      <div class="w-9 h-9 rounded-lg bg-slate-900/80 border border-cyan-500/40 flex items-center justify-center shadow-inner">
+        <svg id="header-rotor-icon" class="w-6 h-6 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="9" stroke-opacity="0.4"/>
+          <circle cx="12" cy="12" r="2.5" fill="currentColor"/>
+          <path d="M12 3C13.5 6 13.5 8 12 9.5M21 12C18 13.5 16 13.5 14.5 12M12 21C10.5 18 10.5 16 12 14.5M3 12C6 10.5 8 10.5 9.5 12M18.36 5.64C16.8 8.3 15.4 9.5 13.7 10.3M18.36 18.36C15.7 16.8 14.5 15.4 13.7 13.7M5.64 18.36C7.2 15.7 8.6 14.5 10.3 13.7M5.64 5.64C8.3 7.2 9.5 8.6 10.3 10.3" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold tracking-wide text-white leading-tight">
+          KJ66 FADEC Control Panel <span class="hidden md:inline font-normal text-cyan-300/90">- Real-time Telemetry &amp; Calibration</span>
+        </h1>
+        <div class="flex items-center gap-3 text-[11px] font-mono text-slate-300">
+          <span class="flex items-center gap-1.5">
+            <span id="conn-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="conn-label">BENCH SIMULATOR ACTIVE</span>
+          </span>
+          <span class="text-slate-500">|</span>
+          <span>AP: <strong class="text-cyan-300">KJ66_FADEC_AP</strong></span>
+          <span class="hidden sm:inline text-slate-500">|</span>
+          <span class="hidden sm:inline">RATE: <strong id="header-rate-badge" class="text-amber-300">20 Hz (Bench)</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Header Quick Actions & Kill Switch -->
+    <div class="flex items-center gap-2 sm:gap-3">
+      <!-- Data Source Switcher -->
+      <div class="flex items-center bg-slate-900/90 border border-slate-700 rounded-lg p-1 text-xs font-mono">
+        <button id="btn-mode-sim" onclick="setSourceMode('SIM')" class="px-2.5 py-1 rounded bg-cyan-500 text-slate-950 font-bold transition">
+          SIMULATOR
+        </button>
+        <button id="btn-mode-ws" onclick="setSourceMode('WS')" class="px-2.5 py-1 rounded text-slate-400 hover:text-white transition" title="Connect to ESP32 AsyncWebSocket at ws://192.168.4.1/ws">
+          ESP32 WS
+        </button>
+      </div>
+
+      <!-- Emergency Kill Switch -->
+      <button id="btn-kill-switch" onclick="triggerEmergencyStop()" class="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-500 active:scale-95 text-white font-mono font-bold text-xs sm:text-sm tracking-wider border border-red-400 shadow-[0_0_15px_rgba(239,68,68,0.5)] transition flex items-center gap-1.5 cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+        </svg>
+        <span>KILL / CUTOFF</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ALERT BANNER (Dynamic Toast / Fault Notification) -->
+  <div id="alert-banner" class="hidden bg-red-950/90 border-b border-red-500 px-4 py-2 text-xs sm:text-sm font-mono text-red-200 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <span class="px-1.5 py-0.5 bg-red-600 text-white font-bold rounded text-[10px]">FAULT</span>
+      <span id="alert-message">OVERTEMP CUTOFF TRIGGERED - EGT EXCEEDED LIMIT</span>
+    </div>
+    <button onclick="clearFault()" class="px-2.5 py-0.5 bg-red-800 hover:bg-red-700 rounded text-white text-xs border border-red-400/50">
+      ACK / RESET
+    </button>
+  </div>
+
+  <!-- MAIN 3-COLUMN TELEMETRY & CONTROL WORKSPACE -->
+  <main class="flex-1 p-3 sm:p-4 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+
+    <!-- =================================================================== -->
+    <!-- COLUMN 1 (LEFT): PRIMARY ANALOG/DIGITAL GAUGES IN <CANVAS> (3 COLS) -->
+    <!-- =================================================================== -->
+    <section class="lg:col-span-3 panel-box p-3.5 flex flex-col justify-between gap-3">
+      <!-- Primary Main Gauge: RPM (0 - 130k) -->
+      <div class="flex flex-col items-center">
+        <div class="w-full flex justify-between items-center text-[11px] font-mono text-slate-400 px-1 mb-0.5">
+          <span>ROTOR SPEED (PCNT)</span>
+          <span>PEAK: <strong id="peak-rpm-display" class="text-cyan-400">0.0k</strong></span>
+        </div>
+        <div class="relative w-full max-w-[260px] aspect-square flex items-center justify-center">
+          <canvas id="canvas-rpm-gauge" class="w-full h-full"></canvas>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800/90"></div>
+
+      <!-- Secondary Gauge: EGT (Exhaust Gas Temp 0 - 900 °C) -->
+      <div class="flex flex-col items-center">
+        <div class="w-full flex justify-between items-center text-[11px] font-mono text-slate-400 px-1 mb-0.5">
+          <span>EXHAUST GAS TEMP (MAX6675)</span>
+          <span>PEAK: <strong id="peak-egt-display" class="text-amber-400">24°C</strong></span>
+        </div>
+        <div class="relative w-full max-w-[230px] h-[145px] flex items-center justify-center">
+          <canvas id="canvas-egt-gauge" class="w-full h-full"></canvas>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800/90"></div>
+
+      <!-- Mini Circular Gauges (2x2 Grid) -->
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <!-- Mini Gauge 1: Pump Voltage -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2 flex flex-col items-center">
+          <span class="text-[11px] font-medium text-slate-300 mb-1">Pump Voltage (V)</span>
+          <div class="w-[82px] h-[66px]">
+            <canvas id="canvas-mini-volt" class="w-full h-full"></canvas>
+          </div>
+        </div>
+
+        <!-- Mini Gauge 2: Battery % -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2 flex flex-col items-center">
+          <span class="text-[11px] font-medium text-slate-300 mb-1">Battery (%)</span>
+          <div class="w-[82px] h-[66px]">
+            <canvas id="canvas-mini-batt" class="w-full h-full"></canvas>
+          </div>
+        </div>
+
+        <!-- Mini Gauge 3: Radio Input % -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2 flex flex-col items-center">
+          <span class="text-[11px] font-medium text-slate-300 mb-1">Radio Input (%)</span>
+          <div class="w-[82px] h-[66px]">
+            <canvas id="canvas-mini-rc" class="w-full h-full"></canvas>
+          </div>
+        </div>
+
+        <!-- Mini Gauge 4: Pump PWM % -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2 flex flex-col items-center">
+          <span class="text-[11px] font-medium text-slate-300 mb-1">Pump PWM (%)</span>
+          <div class="w-[82px] h-[66px]">
+            <canvas id="canvas-mini-pwm" class="w-full h-full"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- COLUMN 2 (CENTER): TELEMETRY CHART, STATE MACHINE & BENCH SIM (6 COLS) -->
+    <!-- =================================================================== -->
+    <section class="lg:col-span-6 flex flex-col gap-3.5">
+
+      <!-- Real-Time 60s Telemetry Chart -->
+      <div class="panel-box p-3.5 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-white">System Status &amp; Telemetry</h2>
+            <p class="text-[11px] font-mono text-slate-400">Dual-Core Synchronized Stream • Last 60 Seconds Window</p>
+          </div>
+          <!-- Chart Legend -->
+          <div class="flex items-center gap-4 text-xs font-mono bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-800">
+            <span class="flex items-center gap-1.5 text-cyan-400">
+              <span class="w-3 h-1.5 rounded-sm bg-cyan-400 inline-block"></span>
+              RPM (x1000)
+            </span>
+            <span class="flex items-center gap-1.5 text-red-400">
+              <span class="w-3 h-1.5 rounded-sm bg-red-500 inline-block"></span>
+              EGT (°C)
+            </span>
+          </div>
+        </div>
+        <div class="w-full h-[220px] sm:h-[245px] relative">
+          <canvas id="canvas-telemetry-chart" class="w-full h-full rounded-lg"></canvas>
+        </div>
+      </div>
+
+      <!-- Control State Machine Flowchart -->
+      <div class="panel-box p-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-white">Control State Machine</h2>
+            <p class="text-[11px] font-mono text-slate-400">Core 1 Deterministic Execution Sequence (100 Hz Loop)</p>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-xs">
+            <span class="text-slate-400">ACTIVE STATE:</span>
+            <span id="sm-badge-text" class="px-2.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300 font-bold">
+              OFF / READY
+            </span>
+          </div>
+        </div>
+
+        <!-- Horizontal Flowchart Diagram -->
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 items-center text-center font-mono text-[11px]">
+          <div id="node-OFF" class="sm-node active-cyan rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center">
+            <span class="text-[9px] opacity-75">STATE 0</span>
+            <span>OFF / READY</span>
+          </div>
+
+          <div id="node-PREHEAT" class="sm-node rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center">
+            <span class="text-[9px] opacity-75">STATE 1</span>
+            <span>PRE-HEAT</span>
+          </div>
+
+          <div id="node-IGNITION" class="sm-node rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center">
+            <span class="text-[9px] opacity-75">STATE 2</span>
+            <span>IGNITION</span>
+          </div>
+
+          <div id="node-RAMPUP" class="sm-node rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center">
+            <span class="text-[9px] opacity-75">STATE 3</span>
+            <span>RAMP-UP</span>
+          </div>
+
+          <div id="node-RUNNING" class="sm-node rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center">
+            <span class="text-[9px] opacity-75">STATE 4</span>
+            <span>RUNNING</span>
+          </div>
+
+          <div id="node-COOLING" class="sm-node rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center">
+            <span class="text-[9px] opacity-75">STATE 5/ERR</span>
+            <span id="node-cooling-label">COOLING</span>
+          </div>
+        </div>
+
+        <!-- Hardware Actuator Sub-Status Indicators -->
+        <div class="grid grid-cols-4 gap-2 mt-3 pt-2.5 border-t border-slate-800/80 font-mono text-[11px]">
+          <div class="bg-slate-900/70 rounded px-2.5 py-1.5 flex items-center justify-between border border-slate-800">
+            <span class="text-slate-400">STARTER</span>
+            <span id="act-starter" class="text-slate-500 font-bold">OFF</span>
+          </div>
+          <div class="bg-slate-900/70 rounded px-2.5 py-1.5 flex items-center justify-between border border-slate-800">
+            <span class="text-slate-400">GLOW PLUG</span>
+            <span id="act-glow" class="text-slate-500 font-bold">OFF</span>
+          </div>
+          <div class="bg-slate-900/70 rounded px-2.5 py-1.5 flex items-center justify-between border border-slate-800">
+            <span class="text-slate-400">GAS VALVE</span>
+            <span id="act-gas" class="text-slate-500 font-bold">CLOSED</span>
+          </div>
+          <div class="bg-slate-900/70 rounded px-2.5 py-1.5 flex items-center justify-between border border-slate-800">
+            <span class="text-slate-400">FUEL PUMP</span>
+            <span id="act-fuel" class="text-slate-500 font-bold">0.0%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Integrated Bench Simulator Panel (Interactive Demo & Hardware Validation) -->
+      <div id="bench-sim-panel" class="panel-box p-3.5 border-cyan-500/30 bg-gradient-to-b from-[#13202e] to-[#0f1620]">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 font-mono text-[10px] font-bold">
+              BENCH SIMULATOR
+            </span>
+            <h3 class="text-xs sm:text-sm font-semibold text-white">RC Radio &amp; Turbine Physics Emulation</h3>
+          </div>
+          <span class="text-[11px] font-mono text-slate-400">
+            RC Pulse: <strong id="sim-pulse-us" class="text-cyan-300">1000 µs</strong>
+          </span>
+        </div>
+
+        <!-- Throttle Stick Slider -->
+        <div class="mb-3">
+          <div class="flex justify-between text-[11px] font-mono text-slate-400 mb-1">
+            <span>RC THROTTLE STICK (CH3)</span>
+            <span id="sim-throttle-pct" class="text-white font-bold">0% (TRIM LOW)</span>
+          </div>
+          <input id="rc-throttle-slider" type="range" min="0" max="100" value="0" class="w-full rc-slider" oninput="onThrottleSliderChange(this.value)">
+          <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+            <span>0% (Cutoff)</span>
+            <span>25% (Idle Ready)</span>
+            <span>50% (Cruise)</span>
+            <span>75%</span>
+            <span>100% (Max Thrust)</span>
+          </div>
+        </div>
+
+        <!-- Simulator Quick Action Buttons -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs">
+          <button onclick="simStartSequence()" class="py-2 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow cursor-pointer">
+            ▶ AUTO START
+          </button>
+          <button onclick="simSetThrottle(100)" class="py-2 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition shadow cursor-pointer">
+            ⚡ FULL THRUST
+          </button>
+          <button onclick="simSetThrottle(0)" class="py-2 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-semibold transition border border-slate-600 cursor-pointer">
+            ▼ IDLE / STOP
+          </button>
+          <button onclick="simTriggerFlameout()" class="py-2 px-2.5 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-white font-bold transition shadow cursor-pointer" title="Simulate sudden combustion flameout or hot-start spike">
+            🔥 FLAMEOUT TEST
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- COLUMN 3 (RIGHT): NVS CALIBRATION & WI-FI TELEMETRY STATUS (3 COLS) -->
+    <!-- =================================================================== -->
+    <section class="lg:col-span-3 flex flex-col gap-3.5">
+
+      <!-- Calibration Parameters (NVS / Preferences) -->
+      <div class="panel-box p-3.5 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+          <h2 class="text-sm font-semibold text-white">Calibration (NVS)</h2>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-400 border border-slate-700">
+            ESP32 FLASH
+          </span>
+        </div>
+
+        <!-- Parameter Inputs -->
+        <div class="space-y-2 text-xs font-mono">
+          <div class="flex items-center justify-between gap-2">
+            <label for="cfg-pump-start" class="text-slate-300" title="Minimum pump duty cycle to overcome gear friction during ignition">Pump Start PWM (%)</label>
+            <input id="cfg-pump-start" type="number" min="5" max="45" step="1" value="18" class="w-20 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded px-2 py-1 text-right text-white font-bold outline-none">
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <label for="cfg-idle-rpm" class="text-slate-300" title="Target self-sustaining idle speed (x1000 RPM)">Idle RPM (k)</label>
+            <input id="cfg-idle-rpm" type="number" min="25" max="45" step="1" value="33" class="w-20 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded px-2 py-1 text-right text-white font-bold outline-none">
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <label for="cfg-max-rpm" class="text-slate-300" title="Maximum governed turbine speed (x1000 RPM)">Max RPM (k)</label>
+            <input id="cfg-max-rpm" type="number" min="80" max="130" step="1" value="120" class="w-20 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded px-2 py-1 text-right text-white font-bold outline-none">
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <label for="cfg-egt-max" class="text-slate-300" title="Emergency over-temperature cutoff threshold">EGT Max Cutoff (°C)</label>
+            <input id="cfg-egt-max" type="number" min="650" max="900" step="5" value="830" class="w-20 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded px-2 py-1 text-right text-amber-400 font-bold outline-none">
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <label for="cfg-ramp-up" class="text-slate-300" title="Maximum acceleration slew-rate to prevent compressor surge/rich flameout">Ramp Up Rate (%/s)</label>
+            <input id="cfg-ramp-up" type="number" min="1.0" max="15.0" step="0.1" value="4.2" class="w-20 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded px-2 py-1 text-right text-white font-bold outline-none">
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <label for="cfg-ramp-down" class="text-slate-300" title="Maximum deceleration slew-rate to prevent lean flameout">Ramp Down Rate (%/s)</label>
+            <input id="cfg-ramp-down" type="number" min="1.0" max="15.0" step="0.1" value="3.5" class="w-20 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded px-2 py-1 text-right text-white font-bold outline-none">
+          </div>
+        </div>
+
+        <!-- Prime Pump Safety Button + Progress -->
+        <div class="pt-1">
+          <button id="btn-prime-pump" onclick="triggerPrimePump()" class="w-full py-2.5 px-3 rounded-lg bg-red-600 hover:bg-red-500 active:scale-[0.99] text-white font-mono font-bold text-xs tracking-wider border border-red-400/70 shadow-md transition relative overflow-hidden cursor-pointer">
+            <span id="prime-btn-label" class="relative z-10">PRIME PUMP (2.0s PULSE)</span>
+            <div id="prime-progress-bar" class="absolute left-0 top-0 bottom-0 bg-amber-500/40 w-0 transition-all duration-75"></div>
+          </button>
+          <p class="text-[10px] font-mono text-slate-500 text-center mt-1">
+            Safety interlock: Active only in OFF / READY state
+          </p>
+        </div>
+
+        <!-- Save & Reset Action Buttons -->
+        <div class="grid grid-cols-1 gap-2 pt-1 font-mono text-xs">
+          <button onclick="saveConfigNVS()" class="w-full py-2 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold border border-slate-500 transition cursor-pointer">
+            [SAVE CONFIG]
+          </button>
+          <button onclick="resetTripLog()" class="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-600 transition cursor-pointer">
+            [RESET TRIP / LOG]
+          </button>
+        </div>
+      </div>
+
+      <!-- Wi-Fi Telemetry Status & Dual-Core Architecture Card -->
+      <div class="panel-box p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+        <div>
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
+            <h2 class="text-sm font-semibold text-white">Wi-Fi Telemetry Status</h2>
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          </div>
+
+          <div class="space-y-1.5 font-mono text-xs">
+            <div class="flex justify-between">
+              <span class="text-slate-400">SSID:</span>
+              <span class="text-white font-semibold">KJ66_FADEC_AP</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Clients Connected:</span>
+              <span id="wifi-clients" class="text-cyan-400 font-semibold">1 (Web UI)</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Signal:</span>
+              <span id="wifi-rssi" class="text-emerald-400 font-semibold">-45 dBm</span>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-slate-400">WebSocket Rate:</span>
+              <select id="ws-rate-select" onchange="changeTelemetryRate(this.value)" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-cyan-300 font-bold outline-none cursor-pointer">
+                <option value="20" selected>20 Hz (Bench)</option>
+                <option value="5">5 Hz (Flight Safe)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dual-Core Architecture Load Telemetry -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 font-mono text-[10px] space-y-1.5">
+          <div class="flex justify-between items-center">
+            <span class="text-emerald-400 font-bold">CORE 1 (APP_CPU)</span>
+            <span class="text-slate-300">FADEC RT Loop: 100 Hz</span>
+          </div>
+          <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+            <div class="bg-emerald-500 h-full w-[34%]"></div>
+          </div>
+
+          <div class="flex justify-between items-center pt-1">
+            <span class="text-cyan-400 font-bold">CORE 0 (PRO_CPU)</span>
+            <span class="text-slate-300">AsyncWebServer / WS</span>
+          </div>
+          <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+            <div id="core0-load-bar" class="bg-cyan-500 h-full w-[22%] transition-all duration-300"></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- JAVASCRIPT ENGINE: CANVAS GAUGES, WEBSOCKET CLIENT & PHYSICS SIMULATOR  -->
+  <!-- ======================================================================= -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. SYSTEM STATE & CONFIGURATION (Mirrors ESP32 Core 1 Shared Struct)
+     * =========================================================================
+     */
+    const FADEC_STATES = {
+      OFF: 'OFF',
+      PREHEAT: 'PREHEAT',
+      IGNITION: 'IGNITION',
+      RAMPUP: 'RAMPUP',
+      RUNNING: 'RUNNING',
+      COOLING: 'COOLING',
+      ERROR: 'ERROR'
+    };
+
+    // NVS Calibration Parameters (Loaded from localStorage or ESP32 NVS JSON)
+    let config = {
+      pumpStartPwm: 18,    // % duty cycle at ignition
+      idleRpmK: 33,        // 33,000 RPM
+      maxRpmK: 120,        // 120,000 RPM
+      egtMaxCutoff: 830,   // °C emergency cutoff
+      rampUpRate: 4.2,     // % PWM / sec
+      rampDownRate: 3.5    // % PWM / sec
+    };
+
+    // Real-time Telemetry Data Structure
+    let telemetry = {
+      rpm: 0,              // Actual RPM (0 - 130,000)
+      egt: 26.0,           // Exhaust Gas Temperature (°C)
+      pumpVoltage: 11.8,   // 3S LiPo Voltage (V)
+      batteryPct: 82,      // Battery State of Charge (%)
+      radioInputPct: 0,    // RC Pulse 1000-2000us mapped to 0-100%
+      rcPulseUs: 1000,     // Raw RC pulse width in microseconds
+      pumpPwm: 0.0,        // Current fuel pump PWM duty cycle (%)
+      state: FADEC_STATES.OFF,
+      faultReason: '',
+      actuators: {
+        starter: false,
+        glow: false,
+        gas: false
+      },
+      peakRpm: 0,
+      peakEgt: 26.0
+    };
+
+    // History buffer for 60-second chart (1 sample per second = 60 points, or sub-sampled)
+    const HISTORY_SECONDS = 60;
+    let historyBuffer = {
+      rpmK: new Array(HISTORY_SECONDS).fill(0),
+      egt: new Array(HISTORY_SECONDS).fill(26)
+    };
+
+    // Runtime & Connection Modes
+    let sourceMode = 'SIM'; // 'SIM' (Bench Simulator) or 'WS' (ESP32 WebSocket)
+    let ws = null;
+    let wsUrl = 'ws://192.168.4.1/ws';
+    let uiRefreshHz = 20;
+    let lastChartPushTime = 0;
+    let isPriming = false;
+
+    // Physics Simulator Internal Variables
+    let simTargetThrottle = 0;
+    let simStateTimer = 0;
+    let simFlameoutInjected = false;
+
+    /**
+     * =========================================================================
+     * 2. INITIALIZATION & NVS PERSISTENCE
+     * =========================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      loadConfigFromStorage();
+      setupHighDPICanvases();
+      window.addEventListener('resize', setupHighDPICanvases);
+
+      // Start 100Hz deterministic control/physics loop (simulates Core 1)
+      setInterval(core1ControlLoop, 10);
+
+      // Start UI render loop at selected Hz (simulates Core 0 WebSocket stream)
+      startRenderLoop();
+    });
+
+    function loadConfigFromStorage() {
+      try {
+        const saved = localStorage.getItem('kj66_fadec_nvs');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          config = { ...config, ...parsed };
+        }
+      } catch (e) {
+        console.warn('NVS local storage unavailable:', e);
+      }
+      document.getElementById('cfg-pump-start').value = config.pumpStartPwm;
+      document.getElementById('cfg-idle-rpm').value = config.idleRpmK;
+      document.getElementById('cfg-max-rpm').value = config.maxRpmK;
+      document.getElementById('cfg-egt-max').value = config.egtMaxCutoff;
+      document.getElementById('cfg-ramp-up').value = config.rampUpRate;
+      document.getElementById('cfg-ramp-down').value = config.rampDownRate;
+    }
+
+    function saveConfigNVS() {
+      config.pumpStartPwm = clamp(parseFloat(document.getElementById('cfg-pump-start').value) || 18, 5, 45);
+      config.idleRpmK = clamp(parseFloat(document.getElementById('cfg-idle-rpm').value) || 33, 25, 45);
+      config.maxRpmK = clamp(parseFloat(document.getElementById('cfg-max-rpm').value) || 120, 80, 130);
+      config.egtMaxCutoff = clamp(parseFloat(document.getElementById('cfg-egt-max').value) || 830, 650, 900);
+      config.rampUpRate = clamp(parseFloat(document.getElementById('cfg-ramp-up').value) || 4.2, 1.0, 15.0);
+      config.rampDownRate = clamp(parseFloat(document.getElementById('cfg-ramp-down').value) || 3.5, 1.0, 15.0);
+
+      try {
+        localStorage.setItem('kj66_fadec_nvs', JSON.stringify(config));
+      } catch (e) {}
+
+      // Send JSON payload to ESP32 if WebSocket is connected
+      sendWsCommand({
+        cmd: 'SAVE_NVS',
+        config: config
+      });
+
+      showToastBanner('NVS CALIBRATION SAVED TO FLASH MEMORY', 'emerald');
+    }
+
+    function resetTripLog() {
+      telemetry.peakRpm = telemetry.rpm;
+      telemetry.peakEgt = telemetry.egt;
+      historyBuffer.rpmK = new Array(HISTORY_SECONDS).fill(telemetry.rpm / 1000);
+      historyBuffer.egt = new Array(HISTORY_SECONDS).fill(telemetry.egt);
+      showToastBanner('TRIP STATISTICS & 60s TELEMETRY BUFFER CLEARED', 'cyan');
+    }
+
+    /**
+     * =========================================================================
+     * 3. ESP32 WEBSOCKET CLIENT (Core 0 AsyncWebServer Interface)
+     * =========================================================================
+     */
+    function setSourceMode(mode) {
+      sourceMode = mode;
+      const btnSim = document.getElementById('btn-mode-sim');
+      const btnWs = document.getElementById('btn-mode-ws');
+      const connDot = document.getElementById('conn-dot');
+      const connLabel = document.getElementById('conn-label');
+      const simPanel = document.getElementById('bench-sim-panel');
+
+      if (mode === 'SIM') {
+        if (ws) { ws.close(); ws = null; }
+        btnSim.className = 'px-2.5 py-1 rounded bg-cyan-500 text-slate-950 font-bold transition';
+        btnWs.className = 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition';
+        connDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        connLabel.textContent = 'BENCH SIMULATOR ACTIVE';
+        simPanel.classList.remove('opacity-50', 'pointer-events-none');
+      } else {
+        btnWs.className = 'px-2.5 py-1 rounded bg-cyan-500 text-slate-950 font-bold transition';
+        btnSim.className = 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition';
+        simPanel.classList.add('opacity-50', 'pointer-events-none');
+        connectWebSocket();
+      }
+    }
+
+    function connectWebSocket() {
+      const connDot = document.getElementById('conn-dot');
+      const connLabel = document.getElementById('conn-label');
+      connDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+      connLabel.textContent = 'CONNECTING ws://192.168.4.1/ws...';
+
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onopen = () => {
+          connDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          connLabel.textContent = 'ESP32 CONNECTED (ws://192.168.4.1)';
+          sendWsCommand({ cmd: 'SET_RATE', hz: uiRefreshHz });
+        };
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            // Update telemetry from ESP32 JSON packet
+            if (typeof data.rpm === 'number') telemetry.rpm = data.rpm;
+            if (typeof data.egt === 'number') telemetry.egt = data.egt;
+            if (typeof data.vbat === 'number') telemetry.pumpVoltage = data.vbat;
+            if (typeof data.batt === 'number') telemetry.batteryPct = data.batt;
+            if (typeof data.rc === 'number') telemetry.radioInputPct = data.rc;
+            if (typeof data.pwm === 'number') telemetry.pumpPwm = data.pwm;
+            if (data.state) telemetry.state = data.state;
+            if (data.act) telemetry.actuators = data.act;
+          } catch (err) {
+            console.error('Invalid telemetry JSON:', err);
+          }
+        };
+        ws.onerror = () => {
+          connDot.className = 'w-2 h-2 rounded-full bg-red-500';
+          connLabel.textContent = 'ESP32 WS UNREACHABLE (CHECK AP)';
+        };
+        ws.onclose = () => {
+          if (sourceMode === 'WS') {
+            connDot.className = 'w-2 h-2 rounded-full bg-red-500';
+            connLabel.textContent = 'ESP32 DISCONNECTED';
+          }
+        };
+      } catch (e) {
+        connDot.className = 'w-2 h-2 rounded-full bg-red-500';
+        connLabel.textContent = 'WS CONNECTION ERROR';
+      }
+    }
+
+    function sendWsCommand(payloadObj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payloadObj));
+      }
+    }
+
+    function changeTelemetryRate(hzVal) {
+      uiRefreshHz = parseInt(hzVal, 10) || 20;
+      const badge = document.getElementById('header-rate-badge');
+      const core0Bar = document.getElementById('core0-load-bar');
+      if (uiRefreshHz === 5) {
+        badge.textContent = '5 Hz (Flight Safe)';
+        badge.className = 'text-emerald-400';
+        core0Bar.style.width = '9%';
+      } else {
+        badge.textContent = '20 Hz (Bench)';
+        badge.className = 'text-amber-300';
+        core0Bar.style.width = '22%';
+      }
+      sendWsCommand({ cmd: 'SET_RATE', hz: uiRefreshHz });
+      startRenderLoop();
+    }
+
+    /**
+     * =========================================================================
+     * 4. CORE 1 REAL-TIME FADEC STATE MACHINE & TURBINE PHYSICS (100 Hz)
+     * =========================================================================
+     */
+    function core1ControlLoop() {
+      const dt = 0.01; // 10ms (100 Hz)
+
+      if (sourceMode === 'SIM') {
+        runTurbinePhysicsSimulation(dt);
+      }
+
+      // Track peak RPM & EGT
+      if (telemetry.rpm > telemetry.peakRpm) telemetry.peakRpm = telemetry.rpm;
+      if (telemetry.egt > telemetry.peakEgt) telemetry.peakEgt = telemetry.egt;
+
+      // Safety Protection: EGT Over-Temperature Cutoff
+      if (telemetry.egt >= config.egtMaxCutoff &&
+          telemetry.state !== FADEC_STATES.OFF &&
+          telemetry.state !== FADEC_STATES.COOLING &&
+          telemetry.state !== FADEC_STATES.ERROR) {
+        triggerFault(`OVERTEMP CUTOFF! EGT REACHED ${telemetry.egt.toFixed(0)}°C (LIMIT ${config.egtMaxCutoff}°C)`);
+      }
+    }
+
+    function runTurbinePhysicsSimulation(dt) {
+      // Smooth RC pulse conversion
+      telemetry.radioInputPct = simTargetThrottle;
+      telemetry.rcPulseUs = Math.round(1000 + (simTargetThrottle / 100) * 1000);
+
+      // Handle Prime Pump Pulse (only when OFF)
+      if (isPriming) {
+        telemetry.pumpPwm = config.pumpStartPwm;
+        telemetry.actuators = { starter: false, glow: false, gas: false };
+        return;
+      }
+
+      switch (telemetry.state) {
+        case FADEC_STATES.OFF:
+          telemetry.actuators = { starter: false, glow: false, gas: false };
+          telemetry.pumpPwm = 0;
+          // Spool down naturally
+          telemetry.rpm = Math.max(0, telemetry.rpm - 4500 * dt);
+          // Cool toward ambient 26°C
+          telemetry.egt += (26.0 - telemetry.egt) * 0.15 * dt;
+          break;
+
+        case FADEC_STATES.PREHEAT:
+          // Purge & Glow Plug warm-up + starter spin to ~4,200 RPM
+          simStateTimer += dt;
+          telemetry.actuators = { starter: true, glow: true, gas: false };
+          telemetry.pumpPwm = 0;
+          telemetry.rpm += (4200 - telemetry.rpm) * 2.5 * dt;
+          telemetry.egt += (48 - telemetry.egt) * 0.8 * dt;
+
+          if (simStateTimer >= 2.2) {
+            telemetry.state = FADEC_STATES.IGNITION;
+            simStateTimer = 0;
+          }
+          break;
+
+        case FADEC_STATES.IGNITION:
+          // Open propane/butane gas solenoid & wait for EGT > 105°C flame detection
+          simStateTimer += dt;
+          telemetry.actuators = { starter: true, glow: true, gas: true };
+          telemetry.rpm += (5800 - telemetry.rpm) * 2.0 * dt;
+
+          // Light-off spike after 0.8s
+          if (simStateTimer > 0.8) {
+            telemetry.egt += (165 - telemetry.egt) * 1.9 * dt;
+          }
+
+          if (telemetry.egt >= 105) {
+            // Flame confirmed! Transition to Kerosene Ramp-Up
+            telemetry.state = FADEC_STATES.RAMPUP;
+            telemetry.pumpPwm = config.pumpStartPwm;
+            simStateTimer = 0;
+          } else if (simStateTimer > 6.0) {
+            triggerFault('IGNITION TIMEOUT - NO EGT RISE DETECTED');
+          }
+          break;
+
+        case FADEC_STATES.RAMPUP:
+          // Starter assists kerosene ramp until self-sustaining speed (~26,000 RPM)
+          simStateTimer += dt;
+          const starterActive = telemetry.rpm < 26000;
+          telemetry.actuators = {
+            starter: starterActive,
+            glow: telemetry.rpm < 18000,
+            gas: telemetry.rpm < 15000
+          };
+
+          // Gradual kerosene pump ramp toward idle PWM (~26%)
+          const idlePwmTarget = 26.5;
+          telemetry.pumpPwm = Math.min(idlePwmTarget, telemetry.pumpPwm + (config.rampUpRate * 0.85) * dt);
+
+          // Rotor accelerates proportional to fuel & starter
+          const targetRampRpm = config.idleRpmK * 1000;
+          telemetry.rpm += (targetRampRpm - telemetry.rpm) * 0.72 * dt + (starterActive ? 1800 * dt : 0);
+
+          // EGT peaks around 640-690°C during spool-up before airflow catches up
+          const spoolTemp = telemetry.rpm < 24000 ? 675 : 540;
+          telemetry.egt += (spoolTemp - telemetry.egt) * 1.4 * dt;
+
+          if (telemetry.rpm >= (config.idleRpmK * 1000) - 600) {
+            telemetry.rpm = config.idleRpmK * 1000;
+            telemetry.state = FADEC_STATES.RUNNING;
+            telemetry.actuators = { starter: false, glow: false, gas: false };
+          }
+          break;
+
+        case FADEC_STATES.RUNNING:
+          telemetry.actuators = { starter: false, glow: false, gas: false };
+
+          if (simFlameoutInjected) {
+            simFlameoutInjected = false;
+            triggerFault('FLAMEOUT DETECTED - RAPID EGT DROP IN RUNNING STATE');
+            return;
+          }
+
+          // Map RC Throttle (0-100%) to Target RPM (Idle RPM -> Max RPM)
+          const minRpm = config.idleRpmK * 1000;
+          const maxRpm = config.maxRpmK * 1000;
+          const targetRpm = minRpm + (telemetry.radioInputPct / 100) * (maxRpm - minRpm);
+
+          // Calculate required steady-state pump PWM (26% at idle -> 92% at max)
+          const targetPwm = 26.5 + (telemetry.radioInputPct / 100) * 65.5;
+
+          // Slew-Rate Limiter (Anti-Surge & Anti-Flameout Ramping)
+          // Low RPM (<60k) enforces slower acceleration ramp for compressor air margin
+          const airMarginFactor = telemetry.rpm < 60000 ? 0.75 : 1.25;
+          if (targetPwm > telemetry.pumpPwm) {
+            telemetry.pumpPwm = Math.min(targetPwm, telemetry.pumpPwm + (config.rampUpRate * airMarginFactor) * dt);
+          } else {
+            telemetry.pumpPwm = Math.max(targetPwm, telemetry.pumpPwm - config.rampDownRate * dt);
+          }
+
+          // Closed-loop rotor response to fuel flow
+          const pwmFraction = clamp((telemetry.pumpPwm - 26.5) / 65.5, 0, 1.15);
+          const fuelDrivenRpm = minRpm + pwmFraction * (maxRpm - minRpm);
+          telemetry.rpm += (fuelDrivenRpm - telemetry.rpm) * 2.2 * dt;
+
+          // EGT thermal model (490°C at idle -> 735°C at full thrust + slight accel transient)
+          const accelDelta = Math.max(0, targetPwm - telemetry.pumpPwm) * 2.4;
+          const targetEgt = 490 + pwmFraction * 245 + accelDelta;
+          telemetry.egt += (targetEgt - telemetry.egt) * 2.5 * dt;
+          break;
+
+        case FADEC_STATES.COOLING:
+          // Post-shutdown starter cooling cycle until EGT < 95°C
+          telemetry.pumpPwm = 0;
+          telemetry.actuators = { starter: telemetry.egt > 95, glow: false, gas: false };
+
+          const coolingRpm = telemetry.egt > 95 ? 4800 : 0;
+          telemetry.rpm += (coolingRpm - telemetry.rpm) * 1.8 * dt;
+          telemetry.egt += (26.0 - telemetry.egt) * 0.45 * dt;
+
+          if (telemetry.egt <= 95 && telemetry.rpm < 500) {
+            telemetry.rpm = 0;
+            telemetry.state = FADEC_STATES.OFF;
+          }
+          break;
+
+        case FADEC_STATES.ERROR:
+          // Hard fuel cutoff + starter cooling
+          telemetry.pumpPwm = 0;
+          telemetry.actuators = { starter: telemetry.egt > 100, glow: false, gas: false };
+          const safeCoolRpm = telemetry.egt > 100 ? 4800 : 0;
+          telemetry.rpm += (safeCoolRpm - telemetry.rpm) * 1.8 * dt;
+          telemetry.egt += (26.0 - telemetry.egt) * 0.42 * dt;
+          break;
+      }
+
+      // Battery sag simulation under starter/pump load
+      const loadCurrent = (telemetry.actuators.starter ? 0.55 : 0) + (telemetry.pumpPwm / 100) * 0.35;
+      const targetVolt = 12.1 - (100 - telemetry.batteryPct) * 0.015 - loadCurrent;
+      telemetry.pumpVoltage += (targetVolt - telemetry.pumpVoltage) * 3.0 * dt;
+    }
+
+    /**
+     * =========================================================================
+     * 5. USER INTERACTION CONTROLS & SAFETY INTERLOCKS
+     * =========================================================================
+     */
+    function onThrottleSliderChange(val) {
+      simTargetThrottle = parseInt(val, 10);
+      const label = document.getElementById('sim-throttle-pct');
+      if (simTargetThrottle === 0) {
+        label.textContent = '0% (TRIM LOW)';
+      } else if (simTargetThrottle === 100) {
+        label.textContent = '100% (FULL THRUST)';
+      } else {
+        label.textContent = `${simTargetThrottle}%`;
+      }
+    }
+
+    function simSetThrottle(pct) {
+      simTargetThrottle = pct;
+      document.getElementById('rc-throttle-slider').value = pct;
+      onThrottleSliderChange(pct);
+
+      // If running and user commands 0% after sustained run, initiate normal shutdown cooling
+      if (pct === 0 && telemetry.state === FADEC_STATES.RUNNING) {
+        telemetry.state = FADEC_STATES.COOLING;
+        showToastBanner('THROTTLE CUT - ENTERING POST-RUN COOLING CYCLE', 'cyan');
+      }
+    }
+
+    function simStartSequence() {
+      if (telemetry.state === FADEC_STATES.ERROR) {
+        showToastBanner('CLEAR ACTIVE FAULT BEFORE STARTING TURBINE', 'red');
+        return;
+      }
+      if (telemetry.state !== FADEC_STATES.OFF) {
+        showToastBanner(`TURBINE ALREADY IN ${telemetry.state} STATE`, 'amber');
+        return;
+      }
+      simStateTimer = 0;
+      telemetry.state = FADEC_STATES.PREHEAT;
+      showToastBanner('AUTO-START SEQUENCE INITIATED: PURGE & GLOW PLUG', 'emerald');
+    }
+
+    function simTriggerFlameout() {
+      if (telemetry.state === FADEC_STATES.RUNNING || telemetry.state === FADEC_STATES.RAMPUP) {
+        simFlameoutInjected = true;
+      } else {
+        triggerFault('MANUAL FAULT INJECTION - SYSTEM INTERLOCK TEST');
+      }
+    }
+
+    function triggerEmergencyStop() {
+      sendWsCommand({ cmd: 'EMERGENCY_KILL' });
+      triggerFault('EMERGENCY KILL SWITCH ACTIVATED BY OPERATOR');
+    }
+
+    function triggerFault(reason) {
+      telemetry.state = FADEC_STATES.ERROR;
+      telemetry.faultReason = reason;
+      telemetry.pumpPwm = 0;
+      telemetry.actuators.gas = false;
+      telemetry.actuators.glow = false;
+
+      const banner = document.getElementById('alert-banner');
+      document.getElementById('alert-message').textContent = reason;
+      banner.classList.remove('hidden');
+    }
+
+    function clearFault() {
+      document.getElementById('alert-banner').classList.add('hidden');
+      if (telemetry.state === FADEC_STATES.ERROR) {
+        telemetry.state = telemetry.egt > 95 ? FADEC_STATES.COOLING : FADEC_STATES.OFF;
+        telemetry.faultReason = '';
+      }
+    }
+
+    function triggerPrimePump() {
+      if (telemetry.state !== FADEC_STATES.OFF) {
+        showToastBanner('SAFETY LOCK: PRIME ALLOWED ONLY IN OFF / READY STATE', 'red');
+        return;
+      }
+      if (isPriming) return;
+
+      isPriming = true;
+      sendWsCommand({ cmd: 'PRIME_PUMP', durationMs: 2000 });
+
+      const bar = document.getElementById('prime-progress-bar');
+      const label = document.getElementById('prime-btn-label');
+      label.textContent = 'PRIMING FUEL LINE...';
+
+      let elapsed = 0;
+      const interval = setInterval(() => {
+        elapsed += 50;
+        const pct = Math.min(100, (elapsed / 2000) * 100);
+        bar.style.width = pct + '%';
+
+        if (elapsed >= 2000) {
+          clearInterval(interval);
+          isPriming = false;
+          telemetry.pumpPwm = 0;
+          bar.style.width = '0%';
+          label.textContent = 'PRIME PUMP (2.0s PULSE)';
+        }
+      }, 50);
+    }
+
+    function showToastBanner(msg, colorTheme) {
+      const banner = document.getElementById('alert-banner');
+      const msgEl = document.getElementById('alert-message');
+      msgEl.textContent = msg;
+      banner.classList.remove('hidden');
+
+      if (colorTheme === 'emerald') {
+        banner.className = 'bg-emerald-950/90 border-b border-emerald-500 px-4 py-2 text-xs sm:text-sm font-mono text-emerald-200 flex items-center justify-between';
+      } else if (colorTheme === 'cyan') {
+        banner.className = 'bg-cyan-950/90 border-b border-cyan-500 px-4 py-2 text-xs sm:text-sm font-mono text-cyan-200 flex items-center justify-between';
+      } else {
+        banner.className = 'bg-red-950/90 border-b border-red-500 px-4 py-2 text-xs sm:text-sm font-mono text-red-200 flex items-center justify-between';
+      }
+
+      if (telemetry.state !== FADEC_STATES.ERROR) {
+        setTimeout(() => {
+          if (telemetry.state !== FADEC_STATES.ERROR) {
+            banner.classList.add('hidden');
+          }
+        }, 3200);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 6. HIGH-DPI <CANVAS> GAUGES & TELEMETRY PLOTTER RENDERING
+     * =========================================================================
+     */
+    let renderTimer = null;
+
+    function startRenderLoop() {
+      if (renderTimer) clearInterval(renderTimer);
+      const intervalMs = Math.round(1000 / uiRefreshHz);
+      renderTimer = setInterval(renderAllVisuals, intervalMs);
+      renderAllVisuals();
+    }
+
+    function setupHighDPICanvases() {
+      const ids = [
+        'canvas-rpm-gauge',
+        'canvas-egt-gauge',
+        'canvas-mini-volt',
+        'canvas-mini-batt',
+        'canvas-mini-rc',
+        'canvas-mini-pwm',
+        'canvas-telemetry-chart'
+      ];
+      const dpr = window.devicePixelRatio || 1;
+      ids.forEach(id => {
+        const canvas = document.getElementById(id);
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      });
+      renderAllVisuals();
+    }
+
+    function renderAllVisuals() {
+      // 1. Update 60-second history chart buffer once per second
+      const now = Date.now();
+      if (now - lastChartPushTime >= 1000) {
+        lastChartPushTime = now;
+        historyBuffer.rpmK.push(telemetry.rpm / 1000);
+        historyBuffer.rpmK.shift();
+        historyBuffer.egt.push(telemetry.egt);
+        historyBuffer.egt.shift();
+      }
+
+      // 2. Render Primary RPM Gauge
+      drawRpmGauge();
+
+      // 3. Render Secondary EGT Gauge
+      drawEgtGauge();
+
+      // 4. Render 2x2 Mini Gauges
+      drawMiniGauge('canvas-mini-volt', telemetry.pumpVoltage, 9.0, 13.0, telemetry.pumpVoltage.toFixed(1) + 'V', '#1e90ff');
+      drawMiniGauge('canvas-mini-batt', telemetry.batteryPct, 0, 100, Math.round(telemetry.batteryPct) + '%', telemetry.batteryPct < 25 ? '#ef4444' : '#00d2ff');
+      drawMiniGauge('canvas-mini-rc', telemetry.radioInputPct, 0, 100, Math.round(telemetry.radioInputPct) + '%', '#00d2ff');
+      drawMiniGauge('canvas-mini-pwm', telemetry.pumpPwm, 0, 100, Math.round(telemetry.pumpPwm) + '%', '#10b981');
+
+      // 5. Render 60s Telemetry Chart
+      drawTelemetryChart();
+
+      // 6. Update State Machine DOM & Header Rotor Spin
+      updateStateMachineUI();
+      updatePeakDisplays();
+    }
+
+    /**
+     * Primary Main Gauge: 0 - 130k RPM with Segmented Industrial Arc & Digital Readout
+     */
+    function drawRpmGauge() {
+      const canvas = document.getElementById('canvas-rpm-gauge');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      const cx = w / 2;
+      const cy = h / 2 + 6;
+      const radius = Math.min(w, h) * 0.41;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const startAngle = Math.PI * 0.78;
+      const endAngle = Math.PI * 2.22;
+      const totalAngle = endAngle - startAngle;
+      const maxVal = 130; // 130k RPM
+      const currentValK = clamp(telemetry.rpm / 1000, 0, maxVal);
+
+      // Outer subtle bezel ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 14, 0, Math.PI * 2);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Background Track Arc
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startAngle, endAngle);
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'butt';
+      ctx.stroke();
+
+      // Color Zone Band (Blue: 0-35k, Green: 35k-115k, Red: 115k-130k)
+      const angle35 = startAngle + (35 / maxVal) * totalAngle;
+      const angle115 = startAngle + (115 / maxVal) * totalAngle;
+
+      // Zone 1: Blue (Startup / Idle)
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 9, startAngle, angle35);
+      ctx.strokeStyle = '#1e90ff';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Zone 2: Green (Nominal Operational Band)
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 9, angle35, angle115);
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Zone 3: Red (Overspeed Redline)
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 9, angle115, endAngle);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Active Value Arc
+      const valAngle = startAngle + (currentValK / maxVal) * totalAngle;
+      let activeColor = '#00d2ff';
+      if (currentValK >= 115) activeColor = '#ef4444';
+      else if (currentValK >= 35) activeColor = '#10b981';
+
+      if (currentValK > 0.2) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, startAngle, valAngle);
+        ctx.strokeStyle = activeColor;
+        ctx.lineWidth = 14;
+        ctx.stroke();
+      }
+
+      // Tick Marks & Scale Labels (0 to 130 every 10k)
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let v = 0; v <= 130; v += 5) {
+        const frac = v / maxVal;
+        const a = startAngle + frac * totalAngle;
+        const isMajor = v % 10 === 0;
+        const innerR = radius - (isMajor ? 14 : 9);
+        const outerR = radius - 3;
+
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+        ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+        ctx.strokeStyle = isMajor ? '#cbd5e1' : '#475569';
+        ctx.lineWidth = isMajor ? 1.8 : 1;
+        ctx.stroke();
+
+        if (isMajor) {
+          const labelR = radius - 25;
+          ctx.fillStyle = v >= 120 ? '#f87171' : '#94a3b8';
+          ctx.fillText(v.toString(), cx + Math.cos(a) * labelR, cy + Math.sin(a) * labelR);
+        }
+      }
+
+      // Needle Pointer
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(valAngle);
+      ctx.beginPath();
+      ctx.moveTo(-10, -2.5);
+      ctx.lineTo(radius - 6, 0);
+      ctx.lineTo(-10, 2.5);
+      ctx.closePath();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+
+      // Center Digital Readout Box
+      ctx.fillStyle = 'rgba(11, 15, 20, 0.88)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#253142';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Top Sub-label
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 11px "Inter", sans-serif';
+      ctx.fillText('TURBINE', cx, cy - 26);
+
+      // Main RPM Digital Number (e.g., 87.4)
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 28px "JetBrains Mono", monospace';
+      ctx.fillText(currentValK.toFixed(1), cx, cy + 2);
+
+      // Bottom Unit Label
+      ctx.fillStyle = '#00d2ff';
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.fillText('RPM (x1000)', cx, cy + 26);
+    }
+
+    /**
+     * Secondary Gauge: EGT (Exhaust Gas Temperature 0 - 900 °C)
+     */
+    function drawEgtGauge() {
+      const canvas = document.getElementById('canvas-egt-gauge');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      const cx = w / 2;
+      const cy = h * 0.62;
+      const radius = Math.min(w * 0.42, h * 0.52);
+
+      ctx.clearRect(0, 0, w, h);
+
+      const startAngle = Math.PI * 0.85;
+      const endAngle = Math.PI * 2.15;
+      const totalAngle = endAngle - startAngle;
+      const maxEgt = 900;
+      const val = clamp(telemetry.egt, 0, maxEgt);
+
+      // Track background
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startAngle, endAngle);
+      ctx.strokeStyle = '#1b2432';
+      ctx.lineWidth = 12;
+      ctx.stroke();
+
+      // Thermal Warning Arcs (>750°C Amber, >Cutoff Red)
+      const angle750 = startAngle + (750 / maxEgt) * totalAngle;
+      const angleCutoff = startAngle + (config.egtMaxCutoff / maxEgt) * totalAngle;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 8, startAngle, angle750);
+      ctx.strokeStyle = '#00d2ff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 8, angle750, angleCutoff);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 8, angleCutoff, endAngle);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Active EGT Fill
+      const valAngle = startAngle + (val / maxEgt) * totalAngle;
+      let fillCol = '#00d2ff';
+      if (val >= config.egtMaxCutoff) fillCol = '#ef4444';
+      else if (val >= 750) fillCol = '#f59e0b';
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startAngle, valAngle);
+      ctx.strokeStyle = fillCol;
+      ctx.lineWidth = 12;
+      ctx.stroke();
+
+      // Scale Ticks (0, 300, 600, 900)
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      [0, 300, 600, 900].forEach(tick => {
+        const a = startAngle + (tick / maxEgt) * totalAngle;
+        const rText = radius - 18;
+        ctx.fillText(tick.toString(), cx + Math.cos(a) * rText, cy + Math.sin(a) * rText);
+      });
+
+      // Center Digital Readout
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 10px "Inter", sans-serif';
+      ctx.fillText('EGT', cx, cy - 12);
+
+      ctx.fillStyle = val >= 750 ? fillCol : '#ffffff';
+      ctx.font = '700 22px "JetBrains Mono", monospace';
+      ctx.fillText(Math.round(val).toString(), cx, cy + 8);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.fillText('(°C)', cx, cy + 25);
+    }
+
+    /**
+     * Reusable Circular Mini-Gauge Renderer (Voltage, Battery, RC %, Pump PWM %)
+     */
+    function drawMiniGauge(canvasId, value, minVal, maxVal, displayText, accentColor) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      const cx = w / 2;
+      const cy = h * 0.56;
+      const radius = Math.min(w, h) * 0.38;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const startAngle = Math.PI * 0.8;
+      const endAngle = Math.PI * 2.2;
+      const totalAngle = endAngle - startAngle;
+      const frac = clamp((value - minVal) / (maxVal - minVal), 0, 1);
+
+      // Background arc
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startAngle, endAngle);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Active arc
+      if (frac > 0.01) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, startAngle, startAngle + frac * totalAngle);
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // Center value text
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 13px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(displayText, cx, cy + 2);
+    }
+
+    /**
+     * Real-Time Dual-Trace 60-Second Telemetry Chart (RPM & EGT)
+     */
+    function drawTelemetryChart() {
+      const canvas = document.getElementById('canvas-telemetry-chart');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Chart Plot Padding
+      const padLeft = 42;
+      const padRight = 38;
+      const padTop = 14;
+      const padBottom = 24;
+      const plotW = w - padLeft - padRight;
+      const plotH = h - padTop - padBottom;
+
+      // Chart Background
+      ctx.fillStyle = '#0d131a';
+      ctx.fillRect(padLeft, padTop, plotW, plotH);
+
+      // Horizontal Grid Lines (5 intervals: 0 to 130k RPM / 0 to 900°C)
+      const rows = 5;
+      ctx.font = '500 10px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i <= rows; i++) {
+        const y = padTop + (i / rows) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(padLeft + plotW, y);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Left Y-Axis Labels (RPM k)
+        const rpmTick = Math.round(130 - (i / rows) * 130);
+        ctx.fillStyle = '#38bdf8';
+        ctx.textAlign = 'right';
+        ctx.fillText(rpmTick + 'k', padLeft - 6, y);
+
+        // Right Y-Axis Labels (EGT °C)
+        const egtTick = Math.round(900 - (i / rows) * 900);
+        ctx.fillStyle = '#f87171';
+        ctx.textAlign = 'left';
+        ctx.fillText(egtTick + '°', padLeft + plotW + 6, y);
+      }
+
+      // Vertical Grid Lines (0s, 15s, 30s, 45s, 60s)
+      const cols = 4;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (let c = 0; c <= cols; c++) {
+        const x = padLeft + (c / cols) * plotW;
+        ctx.beginPath();
+        ctx.moveTo(x, padTop);
+        ctx.lineTo(x, padTop + plotH);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const secLabel = (c * 15) + 's';
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(secLabel, x, padTop + plotH + 6);
+      }
+
+      // Plot EGT Curve (Red/Orange)
+      plotSeries(ctx, historyBuffer.egt, 0, 900, padLeft, padTop, plotW, plotH, '#ef4444', 'rgba(239, 68, 68, 0.12)');
+
+      // Plot RPM Curve (Electric Blue/Cyan)
+      plotSeries(ctx, historyBuffer.rpmK, 0, 130, padLeft, padTop, plotW, plotH, '#00d2ff', 'rgba(0, 210, 255, 0.14)');
+
+      // Plot Border Frame
+      ctx.strokeStyle = '#2c3a4f';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padLeft, padTop, plotW, plotH);
+    }
+
+    function plotSeries(ctx, dataArr, minVal, maxVal, left, top, width, height, strokeCol, fillCol) {
+      if (dataArr.length < 2) return;
+      const stepX = width / (dataArr.length - 1);
+
+      ctx.beginPath();
+      dataArr.forEach((val, idx) => {
+        const norm = clamp((val - minVal) / (maxVal - minVal), 0, 1);
+        const x = left + idx * stepX;
+        const y = top + height - norm * height;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Subtle area fill beneath line
+      ctx.lineTo(left + width, top + height);
+      ctx.lineTo(left, top + height);
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+    }
+
+    /**
+     * =========================================================================
+     * 7. DOM STATE MACHINE & ACTUATOR SYNC
+     * =========================================================================
+     */
+    function updateStateMachineUI() {
+      const statesList = ['OFF', 'PREHEAT', 'IGNITION', 'RAMPUP', 'RUNNING', 'COOLING'];
+      statesList.forEach(st => {
+        const el = document.getElementById('node-' + st);
+        if (!el) return;
+        el.className = 'sm-node rounded-lg py-2.5 px-1.5 flex flex-col items-center justify-center';
+      });
+
+      const badge = document.getElementById('sm-badge-text');
+      const coolingLabel = document.getElementById('node-cooling-label');
+      coolingLabel.textContent = telemetry.state === FADEC_STATES.ERROR ? 'ERROR' : 'COOLING';
+
+      if (telemetry.state === FADEC_STATES.OFF) {
+        document.getElementById('node-OFF').classList.add('active-cyan');
+        badge.textContent = 'OFF / READY';
+        badge.className = 'px-2.5 py-0.5 rounded bg-cyan-950 border border-cyan-500 text-cyan-300 font-bold';
+      } else if (telemetry.state === FADEC_STATES.PREHEAT) {
+        document.getElementById('node-PREHEAT').classList.add('active-amber');
+        badge.textContent = 'PRE-HEAT / PURGE';
+        badge.className = 'px-2.5 py-0.5 rounded bg-amber-950 border border-amber-500 text-amber-300 font-bold';
+      } else if (telemetry.state === FADEC_STATES.IGNITION) {
+        document.getElementById('node-IGNITION').classList.add('active-amber');
+        badge.textContent = 'GAS IGNITION';
+        badge.className = 'px-2.5 py-0.5 rounded bg-amber-950 border border-amber-500 text-amber-300 font-bold';
+      } else if (telemetry.state === FADEC_STATES.RAMPUP) {
+        document.getElementById('node-RAMPUP').classList.add('active-cyan');
+        badge.textContent = 'KEROSENE RAMP-UP';
+        badge.className = 'px-2.5 py-0.5 rounded bg-cyan-950 border border-cyan-500 text-cyan-300 font-bold';
+      } else if (telemetry.state === FADEC_STATES.RUNNING) {
+        document.getElementById('node-RUNNING').classList.add('active-green');
+        badge.textContent = telemetry.radioInputPct > 85 ? 'RUNNING (FULL)' : 'RUNNING (CLOSED-LOOP)';
+        badge.className = 'px-2.5 py-0.5 rounded bg-emerald-950 border border-emerald-500 text-emerald-300 font-bold';
+      } else if (telemetry.state === FADEC_STATES.COOLING) {
+        document.getElementById('node-COOLING').classList.add('active-cyan');
+        badge.textContent = 'POST-RUN COOLING';
+        badge.className = 'px-2.5 py-0.5 rounded bg-cyan-950 border border-cyan-500 text-cyan-300 font-bold';
+      } else if (telemetry.state === FADEC_STATES.ERROR) {
+        document.getElementById('node-COOLING').classList.add('active-red');
+        badge.textContent = 'FAULT LOCKOUT';
+        badge.className = 'px-2.5 py-0.5 rounded bg-red-950 border border-red-500 text-red-300 font-bold';
+      }
+
+      // Update Hardware Actuator Status Indicators
+      setActuatorBadge('act-starter', telemetry.actuators.starter, 'ACTIVE', 'OFF', 'text-cyan-400');
+      setActuatorBadge('act-glow', telemetry.actuators.glow, 'ON (2.2V)', 'OFF', 'text-amber-400');
+      setActuatorBadge('act-gas', telemetry.actuators.gas, 'OPEN', 'CLOSED', 'text-amber-400');
+
+      const fuelEl = document.getElementById('act-fuel');
+      fuelEl.textContent = telemetry.pumpPwm.toFixed(1) + '%';
+      fuelEl.className = telemetry.pumpPwm > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500 font-bold';
+
+      // Spin header turbine icon proportionally to RPM
+      const rotorSvg = document.getElementById('header-rotor-icon');
+      if (telemetry.rpm > 500) {
+        const angle = (Date.now() * (telemetry.rpm / 60000)) % 360;
+        rotorSvg.style.transform = `rotate(${angle}deg)`;
+      }
+    }
+
+    function setActuatorBadge(id, isActive, onText, offText, activeColorClass) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = isActive ? onText : offText;
+      el.className = isActive ? `${activeColorClass} font-bold` : 'text-slate-500 font-bold';
+    }
+
+    function updatePeakDisplays() {
+      document.getElementById('peak-rpm-display').textContent = (telemetry.peakRpm / 1000).toFixed(1) + 'k';
+      document.getElementById('peak-egt-display').textContent = Math.round(telemetry.peakEgt) + '°C';
+    }
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+  </script>
+</body>
+</html>
