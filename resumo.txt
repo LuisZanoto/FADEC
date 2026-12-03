@@ -1,0 +1,12 @@
+**Resumo do escopo (10 linhas)**  
+
+1. Projeto de um mini FADEC para microturbina KJ66 (30 k‑120 k RPM) usando ESP32‑DevKit V1 com telemetria Wi‑Fi.  
+2. Arquitetura dual‑core: Core 1 (tempo real) roda a máquina de estados do FADEC; Core 0 cuida do Wi‑Fi, servidor async e WebSocket.  
+3. Entradas: sensor óptico de RPM (PCNT), termopar Tipo K + MAX6675/31855 para EGT, receptor RC (RMT) para sinal de rádio.  
+4. Saídas: PWM de alta frequência (LEDC) para bomba de combustível, PWM de servo/ESC para motor de partida, MOSFETs + flyback para proteção.  
+5. Lógica de partida: purga/ignição, detecção de chama via EGT, rampa de bomba + starter até RPM de sustentação, desacoplamento do starter.  
+6. Controle de aceleração/desaceleração: rampas de slew‑rate condicionadas ao RPM, proteção anti‑flameout e PI/PID para regulagem de PWM.  
+7. Interface web hospedada em LittleFS, acessível via AP Wi‑Fi, com gauges em `<canvas>` (RPM, EGT, bateria, PWM, etc.).  
+8. Aba de calibração salva em NVS/Preferences: parâmetros de start, idle, max RPM, limites de EGT, taxas de rampa e botão “Prime”.  
+9. Segurança de Wi‑Fi: reduzir taxa de envio (ex.: 5 Hz) durante voo/aceleração máxima para evitar interferência.  
+10. Todo o sistema deve ser dividido entre controle crítico e comunicação para garantir latência mínima na malha de controle.
