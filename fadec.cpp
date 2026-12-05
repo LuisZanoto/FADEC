@@ -1,22 +1,26 @@
 /*
  * ============================================================================
- * KJ66 MINI-FADEC v1.1 - ESP32-WROOM-32 (Dual-Core Real-Time + Passive Web)
+ * KJ66 MINI-FADEC v1.3 - ESP32-WROOM-32 (Dual-Core Real-Time + Passive Web)
  * ============================================================================
  * Arquitetura:
- *  - Core 1 (APP_CPU - 100 Hz): Máquina de estados da turbina KJ66, leitura PCNT
- *    (RPM), MAX6675 (EGT), sinal RC (1000-2000us), controle PI + Slew-Rate da bomba
- *    (LEDC 20kHz), starter, glow plug, válvula de gás, NVS (Preferences) e OLED 0.96".
- *  - Core 0 (PRO_CPU - 5 Hz / 200ms): Wi-Fi AP (KJ66_FADEC_AP), página embutida
+ *  - Core 1 (APP_CPU - 100 Hz): Máquina de estados da turbina KJ66, leitura RPM
+ *    por interrupção externa (IRAM_ATTR, até 140k+ RPM, 2 pulsos/volta),
+ *    ADC1 analógico (EGT de bancada), sinal RC (1000-2000us), controle PI +
+ *    Slew-Rate da bomba (LEDC 20kHz), starter, glow plug, válvula de gás,
+ *    NVS (Preferences) e OLED 0.96".
+ *  - Core 0 (PRO_CPU - 5 Hz / 200ms): Wi-Fi AP (FADEC_AP), página embutida
  *    no firmware e envio passivo via WebSocket (/ws).
  *
  * Bibliotecas necessárias (Arduino IDE / PlatformIO):
- *  - ESPAsyncWebServer & AsyncTCP (versao ESP32Async - para Core 3.x)
+ *  - ESPAsyncWebServer & AsyncTCP (versão ESP32Async - para Core 3.x)
  *  - Adafruit_GFX & Adafruit_SSD1306
- *  - MAX6675 (Adafruit)
  *  - Preferences (nativa do core ESP32 Arduino)
  *
- * CORRIGIDO v1.1 para Arduino Core 3.x / ESP-IDF 5.x:
- *  - PCNT antigo (pcnt_config_t) removido -> nova API driver/pulse_cnt.h
+ * Alterações v1.3:
+ *  - Substituída biblioteca driver/pulse_cnt.h por interrupção externa nativa
+ *    (attachInterrupt + IRAM_ATTR) no GPIO 34, dimensionada para até 140k RPM
+ *    com 2 pulsos por volta (4.667 Hz).
+ *  - Mantida leitura analógica de EGT no GPIO 33 (ADC1_CH5), sem conflito Wi-Fi.
  * ============================================================================
  */
 
@@ -28,21 +32,15 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include <max6675.h>
-#include "driver/pulse_cnt.h"
 #include "index_html.h"
 
 // ============================================================================
 // 1. DEFINIÇÃO DE PINOS (ESP32 DevKit V1 / WROOM-32)
 // ============================================================================
-#define PIN_RPM_SENSOR     34   // Entrada ótica RPM (PCNT) - Usar divisor 5V->3.3V!
+#define PIN_RPM_SENSOR     34   // Entrada ótica RPM (Interrupção externa) - Usar divisor 5V->3.3V!
 #define PIN_RC_INPUT       35   // Entrada PWM do receptor RC (1000-2000 us)
-#define PIN_VBAT_ADC       32   // Divisor de tensão bateria LiPo 3S (ex: 10k / 3.3k)
-
-// Termopar Tipo K - MAX6675 (SPI bit-bang / hardware)
-#define PIN_MAX6675_SCK    18
-#define PIN_MAX6675_CS     5
-#define PIN_MAX6675_SO     19
+#define PIN_VBAT_ADC       32   // Divisor de tensão bateria LiPo 3S (ADC1_CH4, ex: 10k / 3.3k)
+#define PIN_EGT_ADC        33   // Entrada analógica EGT de bancada (ADC1_CH5 - máx. 3.3V, não conflita com Wi-Fi)
 
 // Saídas de Potência / Atuadores
 #define PIN_PUMP_PWM       25   // MOSFET Bomba de Querosene (LEDC 20 kHz)
@@ -58,9 +56,17 @@
 #define OLED_ADDR          0x3C
 
 // ============================================================================
-// 2. CONFIGURAÇÕES DE HARDWARE E PERIFÉRICOS
+// 2. CONFIGURAÇÕES DE HARDWARE, ADC E PERIFÉRICOS
 // ============================================================================
-#define PULSES_PER_REV     1    // 1 pulso por volta (metade da porca preta/polida)
+#define PULSES_PER_REV     2      // 2 pulsos por volta (até 140.000 RPM = 4.667 Hz)
+#define RPM_MAX_LIMIT      145000 // Limite superior de sanidade de leitura (RPM)
+#define RPM_MIN_PULSE_US   150    // Filtro anti-ruído ISR: 150 us (~200.000 RPM máx. com 2 pulsos/volta)
+
+// Conversão analógica de EGT na bancada (ex.: potenciômetro 0-3.3V -> 25°C a 900°C)
+#define EGT_ADC_MIN_MV     0.0f
+#define EGT_ADC_MAX_MV     3300.0f
+#define EGT_TEMP_MIN_C     25.0f
+#define EGT_TEMP_MAX_C     900.0f
 
 // Canais LEDC PWM
 #define LEDC_CH_PUMP       0
@@ -117,19 +123,23 @@ struct TelemetrySnapshot {
 
 // Instâncias globais
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
-MAX6675 thermocouple(PIN_MAX6675_SCK, PIN_MAX6675_CS, PIN_MAX6675_SO);
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 Preferences prefs;
-pcnt_unit_handle_t pcntUnitRpm = NULL; // pulse_cnt Core 3.x (substitui pcnt_config_t)
 
 SemaphoreHandle_t telemetryMutex;
 TelemetrySnapshot sharedTelemetry;
 FadecConfig cfg;
 
+// Variáveis da interrupção do sinal RC
 volatile uint32_t rcRiseTime = 0;
 volatile uint16_t rcPulseWidthUs = 1000;
 volatile uint32_t rcLastValidMs = 0;
+
+// Variáveis da interrupção do sensor de RPM (até 140k RPM, 2 pulsos/volta)
+portMUX_TYPE rpmMux = portMUX_INITIALIZER_UNLOCKED;
+volatile uint32_t rpmPulseCounter = 0;
+volatile uint32_t rpmLastEdgeUs = 0;
 
 FadecState currentState = STATE_OFF;
 float currentPumpPwm = 0.0f;
@@ -141,7 +151,7 @@ char activeFault[64] = "";
 float piIntegral = 0.0f;
 
 // ============================================================================
-// 4. INTERRUPÇÃO DO SINAL RC (1000 - 2000 us)
+// 4. INTERRUPÇÕES EXTERNAS (RC E SENSOR DE RPM EM IRAM)
 // ============================================================================
 void IRAM_ATTR onRcPinChange() {
   uint32_t now = micros();
@@ -156,33 +166,44 @@ void IRAM_ATTR onRcPinChange() {
   }
 }
 
+void IRAM_ATTR onRpmPulse() {
+  uint32_t nowUs = micros();
+  uint32_t dtUs = nowUs - rpmLastEdgeUs;
+  if (dtUs >= RPM_MIN_PULSE_US) {
+    rpmLastEdgeUs = nowUs;
+    portENTER_CRITICAL_ISR(&rpmMux);
+    rpmPulseCounter++;
+    portEXIT_CRITICAL_ISR(&rpmMux);
+  }
+}
+
 // ============================================================================
-// 5. HARDWARE: PCNT (RPM) - API NOVA Core 3.x, PWM BOMBA/STARTER E LEITURAS
+// 5. HARDWARE: RPM POR INTERRUPÇÃO, ADC1, PWM BOMBA/STARTER
 // ============================================================================
-void setupPcntRpm() {
-  // API nova ESP-IDF 5.x / Arduino Core 3.x - driver/pulse_cnt.h
-  pcnt_unit_config_t unit_config = {
-    .low_limit = -30000,
-    .high_limit = 30000,
-  };
-  ESP_ERROR_CHECK(pcnt_new_unit(&unit_config, &pcntUnitRpm));
+void setupRpmInterrupt() {
+  // GPIO 34 é input-only e não possui pull-up/pull-down interno no ESP32;
+  // certifique-se de ter resistor externo no condicionador do sensor ótico.
+  pinMode(PIN_RPM_SENSOR, INPUT);
+  attachInterrupt(digitalPinToInterrupt(PIN_RPM_SENSOR), onRpmPulse, RISING);
+}
 
-  pcnt_glitch_filter_config_t filter_config = {
-    .max_glitch_ns = 1250, // ignora pulsos < ~1.25us (mesmo filtro de antes)
-  };
-  ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(pcntUnitRpm, &filter_config));
+void setupAnalogInputs() {
+  analogReadResolution(12); // 0 - 4095 no ADC1
+  analogSetPinAttenuation(PIN_EGT_ADC, ADC_11db);
+  analogSetPinAttenuation(PIN_VBAT_ADC, ADC_11db);
+}
 
-  pcnt_chan_config_t chan_config = {
-    .edge_gpio_num = PIN_RPM_SENSOR,
-    .level_gpio_num = -1,
-  };
-  pcnt_channel_handle_t pcnt_chan = NULL;
-  ESP_ERROR_CHECK(pcnt_new_channel(pcntUnitRpm, &chan_config, &pcnt_chan));
-  ESP_ERROR_CHECK(pcnt_channel_set_edge_action(pcnt_chan, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_HOLD));
-
-  ESP_ERROR_CHECK(pcnt_unit_enable(pcntUnitRpm));
-  ESP_ERROR_CHECK(pcnt_unit_clear_count(pcntUnitRpm));
-  ESP_ERROR_CHECK(pcnt_unit_start(pcntUnitRpm));
+float readAnalogEgtCelsius() {
+  // Média de 8 leituras em mV no ADC1 para reduzir ruído de bancada
+  uint32_t sumMv = 0;
+  const uint8_t samples = 8;
+  for (uint8_t i = 0; i < samples; i++) {
+    sumMv += analogReadMilliVolts(PIN_EGT_ADC);
+  }
+  float mv = (float)sumMv / (float)samples;
+  float ratio = (mv - EGT_ADC_MIN_MV) / (EGT_ADC_MAX_MV - EGT_ADC_MIN_MV);
+  ratio = constrain(ratio, 0.0f, 1.0f);
+  return EGT_TEMP_MIN_C + ratio * (EGT_TEMP_MAX_C - EGT_TEMP_MIN_C);
 }
 
 void setPumpPwmPercent(float pct) {
@@ -214,8 +235,7 @@ void setStarterPercent(float pct) {
 }
 
 float readBatteryVoltage() {
-  int raw = analogRead(PIN_VBAT_ADC);
-  float vPin = (raw / 4095.0f) * 3.3f;
+  float vPin = analogReadMilliVolts(PIN_VBAT_ADC) / 1000.0f;
   return vPin * 4.03f;
 }
 
@@ -231,7 +251,7 @@ void loadConfigNvs() {
   prefs.begin("kj66_fadec", true);
   cfg.pumpStartPwm = prefs.getFloat("pumpStart", 18.0f);
   cfg.idleRpmK     = prefs.getFloat("idleRpmK",  33.0f);
-  cfg.maxRpmK      = prefs.getFloat("maxRpmK",  120.0f);
+  cfg.maxRpmK      = prefs.getFloat("maxRpmK",  140.0f); // Ajustado para até 140k RPM
   cfg.egtMaxCutoff = prefs.getFloat("egtMax",   830.0f);
   cfg.rampUpRate   = prefs.getFloat("rampUp",     4.2f);
   cfg.rampDownRate = prefs.getFloat("rampDown",   3.5f);
@@ -592,8 +612,11 @@ void setup() {
   pinMode(PIN_RC_INPUT, INPUT);
   attachInterrupt(digitalPinToInterrupt(PIN_RC_INPUT), onRcPinChange, CHANGE);
 
-  setupPcntRpm();
+  setupAnalogInputs();
+  setupRpmInterrupt();
   loadConfigNvs();
+
+  currentEgt = readAnalogEgtCelsius();
 
   Wire.begin(OLED_SDA, OLED_SCL);
   if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)) {
@@ -603,7 +626,7 @@ void setup() {
     display.setTextSize(1);
     display.setTextColor(SSD1306_WHITE);
     display.setCursor(10, 24);
-    display.println("KJ66 FADEC v1.1");
+    display.println("KJ66 FADEC v1.3");
     display.setCursor(10, 38);
     display.println("Iniciando sistemas...");
     display.display();
@@ -624,40 +647,47 @@ void setup() {
 
 void loop() {
   static uint32_t lastControlMs = 0;
-  static uint32_t lastRpmCalcMs = 0;
+  static uint32_t lastRpmCalcUs = 0;
   static uint32_t lastEgtReadMs = 0;
   static uint32_t lastOledMs    = 0;
 
-  uint32_t now = millis();
+  uint32_t nowMs = millis();
+  uint32_t nowUs = micros();
 
-  // 1. Leitura de RPM via PCNT a cada 50 ms (20 Hz) - API NOVA
-  if (now - lastRpmCalcMs >= 50) {
-    uint32_t dtRpm = now - lastRpmCalcMs;
-    lastRpmCalcMs = now;
+  // 1. Cálculo de RPM via interrupção externa a cada 50 ms (20 Hz)
+  // Usando micros() na janela de cálculo para máxima precisão até 140k RPM (2 pulsos/volta)
+  if (nowUs - lastRpmCalcUs >= 50000UL) {
+    uint32_t dtUs = nowUs - lastRpmCalcUs;
+    lastRpmCalcUs = nowUs;
 
-    int pulseCount = 0;
-    pcnt_unit_get_count(pcntUnitRpm, &pulseCount);
-    pcnt_unit_clear_count(pcntUnitRpm);
+    uint32_t pulseCount = 0;
+    portENTER_CRITICAL(&rpmMux);
+    pulseCount = rpmPulseCounter;
+    rpmPulseCounter = 0;
+    portEXIT_CRITICAL(&rpmMux);
 
-    uint32_t instantRpm = ((uint32_t)pulseCount * 60000UL) / (PULSES_PER_REV * dtRpm);
-    currentRpm = (currentRpm * 3 + instantRpm) / 4;
+    // RPM = (pulsos / PULSES_PER_REV) * (60.000.000 us / dtUs)
+    uint32_t instantRpm = (uint32_t)(((uint64_t)pulseCount * 60000000ULL) / ((uint64_t)PULSES_PER_REV * dtUs));
+    if (instantRpm <= RPM_MAX_LIMIT) {
+      currentRpm = (currentRpm * 3 + instantRpm) / 4;
+    }
   }
 
-  // 2. Leitura do MAX6675 (EGT) a cada 250 ms
-  if (now - lastEgtReadMs >= 250) {
-    lastEgtReadMs = now;
-    double tempC = thermocouple.readCelsius();
-    if (!isnan(tempC) && tempC > -10.0 && tempC < 1200.0) {
-      currentEgt = (float)tempC;
+  // 2. Leitura analógica de EGT (ADC1 - GPIO 33) e VBAT a cada 100 ms (10 Hz)
+  if (nowMs - lastEgtReadMs >= 100) {
+    lastEgtReadMs = nowMs;
+    float tempC = readAnalogEgtCelsius();
+    if (!isnan(tempC) && tempC > -10.0f && tempC < 1200.0f) {
+      currentEgt = (currentEgt * 0.7f) + (tempC * 0.3f);
     }
     currentVbat = readBatteryVoltage();
   }
 
   // 3. Malha Determinística do FADEC a 100 Hz (a cada 10 ms) no Core 1
-  if (now - lastControlMs >= 10) {
-    float dt = (now - lastControlMs) / 1000.0f;
-    lastControlMs = now;
-    bool rcValid = (now - rcLastValidMs) < 250;
+  if (nowMs - lastControlMs >= 10) {
+    float dt = (nowMs - lastControlMs) / 1000.0f;
+    lastControlMs = nowMs;
+    bool rcValid = (nowMs - rcLastValidMs) < 250;
     float radioPct = 0.0f;
     if (rcValid) {
       radioPct = ((float)rcPulseWidthUs - 1000.0f) / 10.0f;
@@ -667,8 +697,8 @@ void loop() {
   }
 
   // 4. Atualização do OLED 0.96" a cada 100 ms (10 Hz)
-  if (now - lastOledMs >= 100) {
-    lastOledMs = now;
+  if (nowMs - lastOledMs >= 100) {
+    lastOledMs = nowMs;
     updateOledDisplay();
   }
 }
